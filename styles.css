@@ -7231,6 +7231,7 @@ body.auth-mode .content {
 .territory-map { display: flex; gap: 24px; align-items: center; justify-content: center; flex-wrap: wrap; }
 .territory-map svg { width: min(100%, 340px); height: auto; }
 .territory-map path { stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; cursor: pointer; transition: filter .15s; }
+.territory-map path:not([fill]) { fill: #e6e1dd; }
 .territory-map path:hover { filter: brightness(.92); }
 .territory-map path:focus-visible { outline: none; filter: brightness(.85); }
 .territory-map path.selected { stroke: #2a1c17; stroke-width: 4; }
