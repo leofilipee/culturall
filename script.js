@@ -379,14 +379,57 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   };
 
+  // Cópia local da lista pública: ao abrir uma página (ou voltar a ela) os eventos aparecem logo, enquanto a lista
+  // fresca é pedida em segundo plano. A cópia vale um dia e nunca contém dados da conta.
+  const eventsCacheKey = 'culturall:events:v1';
+  const readEventsCache = () => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(eventsCacheKey) || 'null');
+      if (saved && Array.isArray(saved.events) && Date.now() - Number(saved.at || 0) < 86400000) {
+        return saved.events;
+      }
+    } catch {
+      // Sem armazenamento: segue sem cópia.
+    }
+
+    return null;
+  };
+
+  const writeEventsCache = (events) => {
+    try {
+      window.localStorage.setItem(eventsCacheKey, JSON.stringify({ at: Date.now(), events }));
+    } catch {
+      // Cheio ou indisponível: a lista continua a funcionar sem cópia.
+    }
+  };
+
+  // Mostra já a cópia local da lista (se existir), para a página não esperar pela rede.
+  const hydrateEventsFromCache = () => {
+    const cached = readEventsCache();
+    if (!cached?.length) {
+      return false;
+    }
+
+    serverEventsState.items = cached.map(normalizeServerEvent);
+    serverEventsState.loaded = true;
+    publishBridge();
+    return true;
+  };
+
   const loadServerEvents = async (status = 'published') => {
     try {
       const response = await requestJson(`/api/events?status=${encodeURIComponent(status)}`);
       if (Array.isArray(response.events)) {
         serverEventsState.items = response.events.map(normalizeServerEvent);
+        if (status === 'published') {
+          writeEventsCache(response.events);
+        }
       }
     } catch {
-      serverEventsState.items = [];
+      // Sem rede: mantém o que já está (a cópia local, se foi usada).
+      if (!serverEventsState.loaded) {
+        serverEventsState.items = [];
+      }
     } finally {
       // Enquanto a base de dados não tiver eventos, usa os eventos de teste (demo-events.js).
       if (serverEventsState.items.length === 0 && Array.isArray(window.CULTURALL_DEMO_EVENTS)) {
@@ -1423,7 +1466,7 @@ document.addEventListener('DOMContentLoaded', () => {
           </button>` : ''}
         </div>
         ${timing.label ? `<span class="event-timing ${timing.tone}">${timing.tone === 'live' ? '<i></i>' : ''}${timing.label}</span>` : ''}
-        <img src="${esc(event.image)}" alt="${esc(event.title)}" loading="lazy" />
+        <img src="${esc(event.image)}" alt="${esc(event.title)}" loading="lazy" decoding="async" />
       </div>
       <div class="event-body">
         <span class="event-pill" data-category="${esc(event.category)}">${esc(event.category)}</span>
@@ -2210,6 +2253,12 @@ document.addEventListener('DOMContentLoaded', () => {
   const renderListingPage = () => {
     const cardsGrid = document.getElementById('cardsGrid');
     if (!cardsGrid) {
+      return;
+    }
+
+    // Já preparada (por exemplo, desenhada cedo com a cópia local): só volta a desenhar os cartões.
+    if (rerenderListingPage) {
+      rerenderListingPage();
       return;
     }
 
@@ -3480,6 +3529,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <span>Secção</span>
               <select id="adminTabSelect" class="admin-tab-select" aria-label="Selecionar secção da administração">
                 <option value="dashboard">Dashboard</option>
+                <option value="territory">Território</option>
                 <option value="users">Utilizadores</option>
                 <option value="moderation">Moderação de Eventos</option>
                 <option value="organizers">Organizadores</option>
@@ -3488,6 +3538,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             <div class="admin-tabs" role="tablist" aria-label="Separadores da administração">
               <button class="admin-tab-btn active" type="button" data-admin-tab="dashboard">Dashboard</button>
+              <button class="admin-tab-btn" type="button" data-admin-tab="territory">Território</button>
               <button class="admin-tab-btn" type="button" data-admin-tab="users">Utilizadores</button>
               <button class="admin-tab-btn" type="button" data-admin-tab="moderation">Moderação de Eventos</button>
               <button class="admin-tab-btn" type="button" data-admin-tab="organizers">Organizadores</button>
@@ -3499,6 +3550,10 @@ document.addEventListener('DOMContentLoaded', () => {
               <div data-analytics></div>
               <h2 class="analytics-subhead">Oferta cultural na plataforma</h2>
               <div data-observatory>${buildObservatoryMarkup()}</div>
+            </section>
+
+            <section class="admin-panel" data-admin-pane="territory">
+              <div data-territory></div>
             </section>
 
             <section class="admin-panel" data-admin-pane="users">
@@ -4203,6 +4258,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         tabButtons.forEach((button) => button.classList.toggle('active', button === nextTab));
         panes.forEach((pane) => pane.classList.toggle('active', pane.dataset.adminPane === nextTab.dataset.adminTab));
+
+        // O território só é carregado quando o separador é aberto.
+        if (nextTab.dataset.adminTab === 'territory') {
+          window.CulturAllTerritory?.mount(profileRoot.querySelector('[data-territory]'));
+        }
 
         if (adminTabSelect && adminTabSelect.value !== nextTab.dataset.adminTab) {
           adminTabSelect.value = nextTab.dataset.adminTab;
@@ -5567,10 +5627,18 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
+    // A lista de eventos é pedida ao mesmo tempo que a sessão (não depois dela). Nas páginas de lista, se já houver
+    // uma cópia local, os cartões aparecem logo e são atualizados quando chegar a lista fresca.
+    const needsEvents = ['event', 'home', 'events', 'favorites', 'stats'].includes(pageType);
+    if (pageType === 'home' && hydrateEventsFromCache()) {
+      renderListingPage();
+    }
+
+    const eventsRequest = needsEvents ? loadServerEvents() : null;
     await loadSessionFromApi();
 
-    if (pageType === 'event' || pageType === 'home' || pageType === 'events' || pageType === 'favorites' || pageType === 'stats') {
-      await loadServerEvents();
+    if (eventsRequest) {
+      await eventsRequest;
     }
 
     const session = getSession();

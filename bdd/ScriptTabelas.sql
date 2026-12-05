@@ -176,6 +176,7 @@ CREATE TABLE imagem (
     imgidevento INT NOT NULL,
     PRIMARY KEY (idimagem),
     KEY idx_imagem_evento (imgidevento),
+    KEY idx_imagem_evento_tipo (imgidevento, imgtipo),
     CONSTRAINT fk_img_ev FOREIGN KEY (imgidevento) REFERENCES evento(idevento)
         ON UPDATE CASCADE
         ON DELETE CASCADE
@@ -266,7 +267,8 @@ CREATE TABLE eventointeracao (
     KEY idx_evi_data (evidatahora),
     KEY idx_evi_organizador_data (eviidorganizador, evidatahora),
     KEY idx_evi_sessao (evisessao, eviidevento, evitipo),
-    KEY idx_evi_utilizador (eviidutilizador)
+    KEY idx_evi_utilizador (eviidutilizador),
+    KEY idx_evi_views (evitipo, evisimulado, eviidevento)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ------------------------------------------------------------

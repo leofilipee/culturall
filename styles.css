@@ -7225,3 +7225,27 @@ body.auth-mode .content {
   background: var(--brand-soft);
   box-shadow: inset 3px 0 0 var(--brand);
 }
+
+/* ---------- Território (componente SIG) ---------- */
+.territory-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; align-items: stretch; }
+.territory-map { display: flex; gap: 24px; align-items: center; justify-content: center; flex-wrap: wrap; }
+.territory-map svg { width: min(100%, 340px); height: auto; }
+.territory-map path { stroke: #fff; stroke-width: 1.6; stroke-linejoin: round; cursor: pointer; transition: filter .15s; }
+.territory-map path:hover { filter: brightness(.92); }
+.territory-map path:focus-visible { outline: none; filter: brightness(.85); }
+.territory-map path.selected { stroke: #2a1c17; stroke-width: 4; }
+.territory-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: .9rem; }
+.territory-legend i { display: inline-block; width: 14px; height: 14px; border-radius: 4px; margin-right: 8px; vertical-align: -2px; }
+.territory-detail { margin: 0; display: grid; }
+.territory-detail div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(128, 100, 85, .18); }
+.territory-detail dt { opacity: .72; }
+.territory-detail dd { margin: 0; font-weight: 700; text-align: right; }
+.territory-source { font-size: .82rem; opacity: .72; line-height: 1.5; }
+@media (max-width: 800px) {
+  .territory-grid { grid-template-columns: minmax(0, 1fr); }
+  .territory .admin-table { min-width: 0; width: 100%; table-layout: fixed; }
+  .territory .admin-table th:first-child { width: 36%; }
+  .territory .admin-table th:last-child { width: 40%; }
+  .territory .admin-table th, .territory .admin-table td { padding: 10px 2px; font-size: .72rem; overflow-wrap: anywhere; white-space: normal; letter-spacing: 0; }
+  .territory .admin-table :is(th, td):is(:nth-child(2), :nth-child(3), :nth-child(4)) { display: none; }
+}

@@ -178,3 +178,20 @@ Origem: `CulturAll-melhorado.zip` aplicado sobre o projeto online (Vercel + TiDB
 - **Pesquisa da barra de navegação:** passou a funcionar nas páginas do evento e do perfil. Enter (ou a sugestão) abre a página inicial com a pesquisa aplicada (`index.html?q=...`).
 - **Tabelas:** colunas de largura fixa e linhas com a mesma altura. O texto longo corta com "…" e mostra-se completo ao passar o rato.
 - **Paginação numerada:** sempre 7 lugares (ex.: 1 2 3 4 5 … 20) com botões do mesmo tamanho, para não saltarem ao navegar.
+
+## Fase 10: velocidade
+- **Lista de eventos mais rápida:** o servidor deixa a CDN da Vercel guardar a lista pública durante 20 s (e servir a anterior enquanto atualiza), por isso quase todos os visitantes recebem a resposta em milissegundos.
+- **Cópia local:** a página inicial mostra logo os cartões da última visita (guardados no browser, validade de 1 dia, sem dados da conta) e atualiza-os quando chega a lista fresca. A lista passou a ser pedida ao mesmo tempo que a sessão, e não depois dela.
+- **Base de dados:** novos índices (`bdd/Migration_2026_11_06_performance.sql`, já incluídos no `ScriptTabelas.sql`) para a capa e as visualizações serem resolvidas só pelo índice, sem ler as fotografias. **Correr a migração no TiDB.**
+- A libertação de eventos agendados passou a correr no máximo de 20 em 20 segundos, em vez de em todos os pedidos.
+- Pesquisa da barra de navegação: sugestões via `/api/search` (5 eventos), em todas as páginas.
+- Imagens dos cartões com `decoding="async"`.
+
+## Fase 11 — Território (componente SIG)
+
+- Novo separador **Território** no Painel de Administração: mapa coroplético por distrito (cliques, visualizações e eventos por 10 mil habitantes, taxa de clique, % de pagos), mapa de decisão, detalhe por distrito, tabela, I de Moran global (999 permutações, exploratório com 18 unidades) e exportação CSV para o QGIS.
+- Filtros: período, categoria e tipo de dados (por defeito "Reais + simulados").
+- Regras de decisão (a validar pelo grupo): Piloto ≥ 20% dos cliques; Observar ≥ 2%; ambos com pelo menos 30 visualizações de eventos pagos.
+- Ficheiros novos: `distritos.js` (limites CAOP simplificados e população dos Censos 2021, a confirmar no INE) e `territory.js`.
+- Ficheiros alterados: `api/[...route].js` (campo `territory` em `/api/analytics`, só administrador), `script.js`, `profile.html`, `styles.css`. Sem alterações à base de dados.
+- Por fazer: LISA e mapas finais no QGIS.

@@ -398,7 +398,13 @@ function ensureSchema(db) {
 
 // Visibilidade escolhida pelo organizador: publicar já, agendar (oculto até evpublicaem) ou ocultar.
 // evpublicaem fica em UTC. Quando o evento é libertado, o momento fica guardado em evdatapublicacao.
+// Libertar os eventos agendados não precisa de correr em todos os pedidos: no máximo uma vez a cada 20 segundos
+// por instância (o atraso máximo na publicação de um evento agendado passa a ser esse).
+let lastScheduledRelease = 0;
 async function releaseScheduledEvents(connection) {
+  const now = Date.now();
+  if (now - lastScheduledRelease < 20000) return;
+  lastScheduledRelease = now;
   await connection.query("UPDATE evento SET evdatapublicacao=evpublicaem WHERE evestado='oculto' AND evpublicaem IS NOT NULL AND evpublicaem <= UTC_TIMESTAMP()");
   await connection.query("UPDATE evento SET evestado='publicado', evpublicaem=NULL WHERE evestado='oculto' AND evpublicaem IS NOT NULL AND evpublicaem <= UTC_TIMESTAMP()");
 }
@@ -913,6 +919,46 @@ async function handleAnalytics(db, req, res, actor) {
       add(survey.type, row.orgtipo); add(survey.hasTicketing, row.orgtembilheteira); add(survey.interest, row.orginteressebilheteira);
     }
     payload.organizerSurvey = survey;
+
+    // Território (componente SIG): oferta (eventos publicados com início no período) e procura por distrito.
+    const supplyParams = [`${ymd(range.from)} 00:00:00`, `${ymd(shiftDays(range.to, 1))} 00:00:00`];
+    const supplyScope = ["e.evestado IN ('publicado','ativo')", 'e.evdatainicio >= ?', 'e.evdatainicio < ?'];
+    if (organizerId) { supplyScope.push('e.evidorganizador = ?'); supplyParams.push(organizerId); }
+    if (eventId) { supplyScope.push('e.idevento = ?'); supplyParams.push(eventId); }
+    const supplyCategory = matchCanonical(CATEGORIES, queryParam(req, 'category'));
+    if (supplyCategory) { supplyScope.push('c.catnome = ?'); supplyParams.push(supplyCategory); }
+    const supplyDistrict = matchCanonical(DISTRICTS, queryParam(req, 'district'));
+    if (supplyDistrict) { supplyScope.push('l.locdistrito = ?'); supplyParams.push(supplyDistrict); }
+    const [[supplyRows], [demandRows]] = await Promise.all([
+      db.query(`SELECT l.locdistrito AS district, e.evvalor AS price FROM evento e
+        JOIN localizacao l ON l.idlocalizacao = e.evidlocalizacao
+        JOIN categoria c ON c.idcategoria = e.evidcategoria
+        WHERE ${supplyScope.join(' AND ')}`, supplyParams),
+      db.query(`SELECT evidistrito AS district, ${AGGREGATES} FROM eventointeracao
+        WHERE ${current.sql} AND evidistrito IS NOT NULL GROUP BY evidistrito`, current.params)
+    ]);
+    const territory = new Map();
+    const entry = (name) => {
+      const label = matchCanonical(DISTRICTS, name) || String(name || 'Outros');
+      if (!territory.has(label)) territory.set(label, { district: label, events: 0, prices: [], views: 0, paidViews: 0, clicks: 0 });
+      return territory.get(label);
+    };
+    for (const row of supplyRows) {
+      const item = entry(row.district);
+      item.events += 1;
+      if (Number(row.price) > 0) item.prices.push(Number(row.price));
+    }
+    for (const row of demandRows) {
+      const item = entry(row.district);
+      const metrics = metricsFrom(row);
+      item.views += metrics.views; item.paidViews += metrics.paidViews; item.clicks += metrics.clicks;
+    }
+    payload.territory = [...territory.values()].map(({ prices, ...item }) => {
+      const sorted = prices.sort((a, b) => a - b);
+      const middle = Math.floor(sorted.length / 2);
+      const medianPrice = !sorted.length ? null : sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+      return { ...item, paid: sorted.length, medianPrice };
+    });
   } else {
     const [mine] = await db.query("SELECT idevento AS id, evtitulo AS title, evestado AS status, evvalor AS price FROM evento WHERE evidorganizador = ? ORDER BY evdatainicio DESC, idevento DESC", [organizerId]);
     payload.events = mine.map((row) => ({ id: Number(row.id), title: row.title, status: row.status, paid: Number(row.price || 0) > 0 }));
@@ -1028,6 +1074,8 @@ async function handler(req, res) {
       const requested = String(req.query.status || 'published').toLowerCase();
       const own = req.query.scope === 'own' && user?.accountType === 'organizador' ? user.email : null;
       const status = requested === 'all' && user?.accountType !== 'admin' && !own ? 'published' : requested;
+      // A lista pública é igual para toda a gente: a CDN guarda-a 20 s e serve a anterior enquanto atualiza.
+      if (status === 'published' && !own) res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20, stale-while-revalidate=120');
       return json(res, 200, { ok: true, events: await eventRows(db, status, own) });
     }
     if (req.method === 'POST') {

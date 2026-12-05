@@ -9,3 +9,6 @@ node_modules/
 .env
 .env.*
 .vercel/
+
+# Ficheiros de trabalho (SQL, Excel, CSV): ficam no GitHub, mas não são publicados no site.
+Claude outputs/
